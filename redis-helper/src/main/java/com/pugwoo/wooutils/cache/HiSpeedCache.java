@@ -26,9 +26,14 @@ public @interface HiSpeedCache {
     String keyScript() default "";
 
     /**
-     * [可选] 是否走缓存的mvel表达式脚本，可以从参数列表变量args中获取<br>
+     * [可选] 是否走缓存的mvel表达式脚本，可以从参数列表变量args和返回值变量ret中获取<br>
      * 当为空时，等价于"true"，即走缓存；当返回true时，走缓存；
      * 当返回false时，不走缓存，直接调用目标方法；返回其它值时，打印异常log且不走缓存，直接调用目标方法<br>
+     * <br>
+     * 当脚本引用了ret时，判断时机变为目标方法返回之后：读缓存照常进行，未命中时调用目标方法，
+     * 脚本返回true才写入缓存，否则直接返回结果不写缓存；持续刷新(continueFetchSecond)时脚本返回非true则保留原缓存。<br>
+     * 例如 "ret != null &amp;&amp; ret.code == 0" 表示只缓存code为0的返回值。注意ret可能为null，脚本需自行判空。<br>
+     * 【注意】引用ret时，如果keyScript相同而args不满足条件，也会读到满足条件时写入的缓存。
      */
     String cacheConditionScript() default "";
 

@@ -127,6 +127,14 @@ public class WithCacheDemoService {
         return "hello";
     }
 
+    // cacheCondition根据返回值判断是否缓存测试，返回值为参数本身，只缓存以ok开头的返回值
+    @HiSpeedCache(expireSecond = 10, cacheConditionScript = "ret != null && ret.startsWith('ok')",
+            keyScript = "args[0]", cacheNullValue = true)
+    public String getSomethingWithRetCacheCondition(String name) throws Exception {
+        Thread.sleep(1000);
+        return name;
+    }
+
     // 一个可以控制抛出异常的方法
     @HiSpeedCache(continueFetchSecond = 30)
     public String getSomethingWithException(boolean isThrow) throws Exception {

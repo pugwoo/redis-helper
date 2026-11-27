@@ -10,6 +10,7 @@ import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.mvel2.MVEL;
+import org.mvel2.ParserContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -202,6 +203,9 @@ public class HiSpeedCacheAspect implements InitializingBean, DisposableBean, Aut
     // 跟踪正在进行中的调用，用于防止缓存击穿
     private final Map<String, CompletableFuture<Object>> inFlightCalls = new ConcurrentHashMap<>();
 
+    // cacheConditionScript -> 脚本是否引用了返回值变量ret
+    private final Map<String, Boolean> conditionScriptUseRet = new ConcurrentHashMap<>();
+
     @Around("@annotation(com.pugwoo.wooutils.cache.HiSpeedCache) execution(* *.*(..))")
     public Object around(ProceedingJoinPoint pjp) throws Throwable {
         HiSpeedCacheContext.setHiSpeedCacheAspect(this);
@@ -215,9 +219,9 @@ public class HiSpeedCacheAspect implements InitializingBean, DisposableBean, Aut
         Method targetMethod = signature.getMethod();
         HiSpeedCache hiSpeedCache = targetMethod.getAnnotation(HiSpeedCache.class);
 
-        // 确定是否走缓存
-        boolean cacheCondition = evalCacheConditionScript(pjp, hiSpeedCache);
-        if (!cacheCondition) {
+        // 确定是否走缓存，脚本引用了ret时，需要等方法返回后再判断是否写缓存
+        boolean conditionUseRet = isCacheConditionUseRet(hiSpeedCache);
+        if (!conditionUseRet && !evalCacheConditionScript(pjp, hiSpeedCache, false, null)) {
             return pjp.proceed();
         }
 
@@ -342,6 +346,11 @@ public class HiSpeedCacheAspect implements InitializingBean, DisposableBean, Aut
             } else {
                 ret = pjp.proceed();
             }
+        }
+
+        // 返回值不满足缓存条件，不写缓存直接返回
+        if (conditionUseRet && !evalCacheConditionScript(pjp, hiSpeedCache, true, ret)) {
+            return useRedis && !cacheRedisData ? ret : processClone(hiSpeedCache, ret, type);
         }
 
         // 结果为null 不缓存 没有自动刷新缓存 则直接返回
@@ -579,11 +588,32 @@ public class HiSpeedCacheAspect implements InitializingBean, DisposableBean, Aut
         return key;
     }
 
-    private boolean evalCacheConditionScript(ProceedingJoinPoint pjp, HiSpeedCache hiSpeedCache) {
+    private boolean isCacheConditionUseRet(HiSpeedCache hiSpeedCache) {
+        String cacheConditionScript = hiSpeedCache.cacheConditionScript();
+        if (InnerCommonUtils.isBlank(cacheConditionScript)) {
+            return false;
+        }
+        return conditionScriptUseRet.computeIfAbsent(cacheConditionScript, script -> {
+            try {
+                ParserContext parserContext = new ParserContext();
+                MVEL.analysisCompile(script, parserContext);
+                return parserContext.getInputs().containsKey("ret");
+            } catch (Exception e) {
+                LOGGER.error("HiSpeedCache cacheConditionScript compile error, script:{}", script, e);
+                return false; // 编译失败时按不引用ret处理，执行时会报错并不走缓存
+            }
+        });
+    }
+
+    private boolean evalCacheConditionScript(ProceedingJoinPoint pjp, HiSpeedCache hiSpeedCache,
+                                             boolean withRet, Object ret) {
         String cacheConditionScript = hiSpeedCache.cacheConditionScript();
         if (InnerCommonUtils.isNotBlank(cacheConditionScript)) {
             Map<String, Object> context = new HashMap<>();
             context.put("args", pjp.getArgs()); // 类型是Object[]
+            if (withRet) {
+                context.put("ret", ret);
+            }
 
             try {
                 Object result = MVEL.eval(cacheConditionScript, context);
@@ -816,6 +846,12 @@ public class HiSpeedCacheAspect implements InitializingBean, DisposableBean, Aut
 
                                     // 结果为null且不缓存null值
                                     if (result == null && !continueFetchDTO.hiSpeedCache.cacheNullValue()) {
+                                        return;
+                                    }
+
+                                    // 返回值不满足缓存条件，保留原缓存
+                                    if (isCacheConditionUseRet(continueFetchDTO.hiSpeedCache)
+                                            && !evalCacheConditionScript(continueFetchDTO.pjp, continueFetchDTO.hiSpeedCache, true, result)) {
                                         return;
                                     }
                                     

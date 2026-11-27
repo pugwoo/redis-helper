@@ -314,6 +314,33 @@ public abstract class TestHiSpeedCacheAbstract {
     }
 
     @Test
+    public void testRetCacheCondition() throws Exception {
+        long start = System.currentTimeMillis();
+        for (int i = 0; i < 5; i++) {
+            assert "ok-ret".equals(getWithCacheDemoService().getSomethingWithRetCacheCondition("ok-ret"));
+        }
+        long end = System.currentTimeMillis();
+        System.out.println("cost:" + (end - start) + "ms");
+        assert (end - start) < 1200; // 返回值满足条件，走了缓存
+
+        start = System.currentTimeMillis();
+        for (int i = 0; i < 5; i++) {
+            assert "fail-ret".equals(getWithCacheDemoService().getSomethingWithRetCacheCondition("fail-ret"));
+        }
+        end = System.currentTimeMillis();
+        System.out.println("cost:" + (end - start) + "ms");
+        assert (end - start) > 5000; // 返回值不满足条件，没走缓存
+
+        start = System.currentTimeMillis();
+        for (int i = 0; i < 3; i++) {
+            assert getWithCacheDemoService().getSomethingWithRetCacheCondition(null) == null;
+        }
+        end = System.currentTimeMillis();
+        System.out.println("cost:" + (end - start) + "ms");
+        assert (end - start) > 3000; // 即使cacheNullValue=true，null也不满足条件，没走缓存
+    }
+
+    @Test
     public void testHiSpeedContext() throws Exception {
         // 先调用一下，触发缓存
         getWithCacheDemoService().getSomethingWithException(false);
