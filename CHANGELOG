@@ -1,3 +1,7 @@
+2026年11月28日
+v1.7.5 - [add] HiSpeedCache的cacheConditionScript支持返回值变量ret，可根据返回值决定是否缓存
+       - [fix] 修复HiSpeedCache useRedis且未设置cacheRedisDataMillisecond时，并发等待缓存重建的调用方拿到同一个返回对象的问题
+
 2026年10月26日
 v1.7.4 - [fix] 修复redis分布式锁，当用到可重入锁 + 解锁时redis网络异常情况下，锁释放不正确的问题
        - [enhance] RedisHelper.getString不再吞掉Redis连接/命令执行异常并返回null，改为抛出运行时异常（getObject同步受影响）

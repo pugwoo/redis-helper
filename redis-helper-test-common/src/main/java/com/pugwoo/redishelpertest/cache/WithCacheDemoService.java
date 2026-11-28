@@ -127,6 +127,14 @@ public class WithCacheDemoService {
         return "hello";
     }
 
+    // cacheCondition根据返回值判断是否缓存测试，返回值为参数本身，只缓存以ok开头的返回值
+    @HiSpeedCache(expireSecond = 10, cacheConditionScript = "ret != null && ret.startsWith('ok')",
+            keyScript = "args[0]", cacheNullValue = true)
+    public String getSomethingWithRetCacheCondition(String name) throws Exception {
+        Thread.sleep(1000);
+        return name;
+    }
+
     // 一个可以控制抛出异常的方法
     @HiSpeedCache(continueFetchSecond = 30)
     public String getSomethingWithException(boolean isThrow) throws Exception {
@@ -178,6 +186,16 @@ public class WithCacheDemoService {
             throw new RuntimeException("Leader call failed");
         }
         return "result-" + System.currentTimeMillis();
+    }
+
+    // 测试 useRedis且不缓存到本地时，并发等待leader结果的调用方不共享同一个返回对象
+    @HiSpeedCache(expireSecond = 10, useRedis = true, keyScript = "args[0]", cacheRebuildWaitMs = 3000)
+    public List<String> getRedisDataWithWait(String key) throws Exception {
+        cacheRebuildWaitMsCallCount.incrementAndGet();
+        Thread.sleep(1000);
+        List<String> result = new ArrayList<>();
+        result.add(key);
+        return result;
     }
 
     public Integer getCacheRebuildWaitMsCallCount() {
