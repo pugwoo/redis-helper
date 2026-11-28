@@ -1,4 +1,4 @@
-2026年11月27日
+2026年11月28日
 v1.7.5 - [add] HiSpeedCache的cacheConditionScript支持返回值变量ret，可根据返回值决定是否缓存
        - [fix] 修复HiSpeedCache useRedis且未设置cacheRedisDataMillisecond时，并发等待缓存重建的调用方拿到同一个返回对象的问题
 
