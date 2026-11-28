@@ -188,6 +188,16 @@ public class WithCacheDemoService {
         return "result-" + System.currentTimeMillis();
     }
 
+    // 测试 useRedis且不缓存到本地时，并发等待leader结果的调用方不共享同一个返回对象
+    @HiSpeedCache(expireSecond = 10, useRedis = true, keyScript = "args[0]", cacheRebuildWaitMs = 3000)
+    public List<String> getRedisDataWithWait(String key) throws Exception {
+        cacheRebuildWaitMsCallCount.incrementAndGet();
+        Thread.sleep(1000);
+        List<String> result = new ArrayList<>();
+        result.add(key);
+        return result;
+    }
+
     public Integer getCacheRebuildWaitMsCallCount() {
         return cacheRebuildWaitMsCallCount.get();
     }

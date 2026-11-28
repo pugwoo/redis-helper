@@ -327,6 +327,9 @@ public class HiSpeedCacheAspect implements InitializingBean, DisposableBean, Aut
             }
         }
 
+        // 防缓存击穿时leader和follower拿到的是同一个对象，即使不缓存到本地也需要克隆
+        boolean isRetShared = false;
+
         // 强制刷新或缓存没有命中时，走下面的逻辑
         if (!isTryForceRefreshSuccess) {
             // 没有强制刷新的情况下，如果调用业务逻辑异常，同时还有redis过期缓存时，那么fallback为redis的缓存
@@ -342,6 +345,7 @@ public class HiSpeedCacheAspect implements InitializingBean, DisposableBean, Aut
                     // 这里需要处理缓存击穿的问题
                     // 当有N个请求同时进入时，保证只有一个发起了业务请求，其它N-1个请求等待一定秒数后要么使用请求要么调用业务
                     ret = handleCacheBreakdown(pjp, hiSpeedCache, cacheKey);
+                    isRetShared = true;
                 }
             } else {
                 ret = pjp.proceed();
@@ -350,7 +354,7 @@ public class HiSpeedCacheAspect implements InitializingBean, DisposableBean, Aut
 
         // 返回值不满足缓存条件，不写缓存直接返回
         if (conditionUseRet && !evalCacheConditionScript(pjp, hiSpeedCache, true, ret)) {
-            return useRedis && !cacheRedisData ? ret : processClone(hiSpeedCache, ret, type);
+            return useRedis && !cacheRedisData && !isRetShared ? ret : processClone(hiSpeedCache, ret, type);
         }
 
         // 结果为null 不缓存 没有自动刷新缓存 则直接返回
@@ -396,8 +400,8 @@ public class HiSpeedCacheAspect implements InitializingBean, DisposableBean, Aut
 
         startThread(hiSpeedCache);
 
-        // 如果用了redis且没有用cacheRedisData，则不需要克隆
-        if (useRedis && !cacheRedisData) {
+        // 如果用了redis且没有用cacheRedisData，且返回对象没有被共享，则不需要克隆
+        if (useRedis && !cacheRedisData && !isRetShared) {
             return ret;
         } else {
             return processClone(hiSpeedCache, ret, type);

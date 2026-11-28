@@ -11,6 +11,7 @@ import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -448,6 +449,40 @@ public abstract class TestHiSpeedCacheAbstract {
         }
         // 验证：总耗时应该接近1秒（leader的执行时间），而不是10秒（10个线程各执行1秒）
         assert (end - start) >= 1000 && (end - start) < 2000;
+    }
+
+    /**
+     * 测试 useRedis且不缓存到本地时，follower复用leader的结果，每个调用方拿到的仍是独立的对象
+     */
+    @Test
+    public void testCacheRebuildWaitMs_RedisNotShareReturn() throws Exception {
+        getWithCacheDemoService().resetCacheRebuildWaitMsCallCount();
+        String key = UUID.randomUUID().toString();
+
+        int threadCount = 10;
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        List<Future<List<String>>> futures = new ArrayList<>();
+        for (int i = 0; i < threadCount; i++) {
+            futures.add(executor.submit(() -> {
+                startLatch.await();
+                return getWithCacheDemoService().getRedisDataWithWait(key);
+            }));
+        }
+        startLatch.countDown();
+
+        Set<List<String>> distinctResults = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Future<List<String>> future : futures) {
+            List<String> result = future.get(5, TimeUnit.SECONDS);
+            assert result.size() == 1 && key.equals(result.get(0));
+            distinctResults.add(result);
+        }
+        executor.shutdown();
+
+        System.out.println("testCacheRebuildWaitMs_RedisNotShareReturn call count:"
+                + getWithCacheDemoService().getCacheRebuildWaitMsCallCount() + ", distinct results:" + distinctResults.size());
+        assert getWithCacheDemoService().getCacheRebuildWaitMsCallCount() == 1;
+        assert distinctResults.size() == threadCount;
     }
 
     /**
